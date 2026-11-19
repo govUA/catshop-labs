@@ -1,0 +1,1 @@
+﻿ghcr.io/govua/catshop-lab-02@sha256:d78b60f23be652fae772c3a78205e66965c8eeefe3a500d744ad693c460b12e5

@@ -1,0 +1,235 @@
+name: lab-05
+
+on:
+  push:
+    branches: [main, lab-05]
+    paths: ["lab-05/**", ".github/workflows/lab-05.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["lab-05/**", ".github/workflows/lab-05.yml"]
+  workflow_dispatch:
+    inputs:
+      clear_space:
+        description: "Remove existing containers before applying edge"
+        type: boolean
+        default: false
+      digest:
+        description: "Optional existing image digest (sha256:...) to deploy without rebuilding"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    if: ${{ inputs.digest == '' }}
+    runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: GHCR login
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./lab-05/app
+          file: ./lab-05/app/Dockerfile
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ghcr.io/govua/catshop-lab-05:sha-${{ github.sha }}
+          build-args: GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  resolve:
+    needs: build
+    if: ${{ always() && (needs.build.result == 'success' || inputs.digest != '') }}
+    runs-on: ubuntu-24.04
+    outputs:
+      image_digest: ${{ steps.ref.outputs.image_digest }}
+    steps:
+      - name: Resolve image digest
+        id: ref
+        run: |
+          DIGEST="${{ inputs.digest != '' && inputs.digest || needs.build.outputs.digest }}"
+          REPO=$(echo "ghcr.io/${{ github.repository_owner }}/catshop-lab-05" | tr '[:upper:]' '[:lower:]')
+          echo "image_digest=${REPO}@${DIGEST}" >> "$GITHUB_OUTPUT"
+
+  edge:
+    needs: resolve
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      public_url: ${{ steps.cert.outputs.public_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with:
+          signer: https://grizik.tech
+
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-edge
+
+      - name: Clear space
+        if: ${{ inputs.clear_space == true }}
+        run: |
+          IDS=$(docker ps -aq)
+          if [ -n "$IDS" ]; then docker rm -f $IDS; fi
+
+      - name: Terraform init
+        working-directory: lab-05/edge
+        run: |
+          terraform init -no-color -reconfigure \
+            -backend-config="address=${{ steps.state.outputs.address }}" \
+            -backend-config="lock_address=${{ steps.state.outputs.lock_address }}" \
+            -backend-config="unlock_address=${{ steps.state.outputs.lock_address }}"
+
+      - name: Terraform plan
+        if: github.event_name == 'pull_request'
+        working-directory: lab-05/edge
+        run: terraform plan -no-color
+
+      - name: Terraform apply
+        if: github.event_name != 'pull_request'
+        working-directory: lab-05/edge
+        run: terraform apply -auto-approve -no-color
+
+  integration:
+    needs: [resolve, edge]
+    runs-on: ubuntu-24.04
+    environment:
+      name: integration
+      url: ${{ needs.edge.outputs.public_url }}integration/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with:
+          signer: https://grizik.tech
+
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-integration
+
+      - name: Terraform init
+        working-directory: lab-05/envs/integration
+        run: |
+          terraform init -no-color -reconfigure \
+            -backend-config="address=${{ steps.state.outputs.address }}" \
+            -backend-config="lock_address=${{ steps.state.outputs.lock_address }}" \
+            -backend-config="unlock_address=${{ steps.state.outputs.lock_address }}"
+
+      - name: Terraform plan
+        if: github.event_name == 'pull_request'
+        working-directory: lab-05/envs/integration
+        env:
+          TF_VAR_image_digest: ${{ needs.resolve.outputs.image_digest }}
+          TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+          TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
+          TF_VAR_cat_greeting: ${{ vars.CAT_GREETING }}
+        run: terraform plan -no-color
+
+      - name: Terraform apply
+        if: github.event_name != 'pull_request'
+        working-directory: lab-05/envs/integration
+        env:
+          TF_VAR_image_digest: ${{ needs.resolve.outputs.image_digest }}
+          TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+          TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
+          TF_VAR_cat_greeting: ${{ vars.CAT_GREETING }}
+        run: terraform apply -auto-approve -no-color
+
+      - name: Wait for integration /ready
+        if: github.event_name != 'pull_request'
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS "${{ needs.edge.outputs.public_url }}integration/ready"; then exit 0; fi
+            sleep 3
+          done
+          exit 1
+
+  prod:
+    needs: [resolve, edge, integration]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    environment:
+      name: prod
+      url: ${{ needs.edge.outputs.public_url }}prod/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with:
+          signer: https://grizik.tech
+
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-prod
+
+      - name: Terraform init
+        working-directory: lab-05/envs/prod
+        run: |
+          terraform init -no-color -reconfigure \
+            -backend-config="address=${{ steps.state.outputs.address }}" \
+            -backend-config="lock_address=${{ steps.state.outputs.lock_address }}" \
+            -backend-config="unlock_address=${{ steps.state.outputs.lock_address }}"
+
+      - name: Terraform apply
+        working-directory: lab-05/envs/prod
+        env:
+          TF_VAR_image_digest: ${{ needs.resolve.outputs.image_digest }}
+          TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+          TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
+          TF_VAR_cat_greeting: ${{ vars.CAT_GREETING }}
+        run: terraform apply -auto-approve -no-color
+
+      - name: Wait for prod /ready
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS "${{ needs.edge.outputs.public_url }}prod/ready"; then exit 0; fi
+            sleep 3
+          done
+          exit 1

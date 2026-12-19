@@ -70,3 +70,5 @@ jobs:
           push: ${{ inputs.push-image }}
           tags: ${{ steps.meta.outputs.tag }}
           labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -84,18 +84,3 @@ jobs:
         with:
           section: config
           path: lab-04
-
-  debug:
-    runs-on: ubuntu-24.04
-    steps:
-      - id: cert
-        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
-        with:
-          signer: https://grizik.tech
-          wait_for_slot: "false"
-      - env:
-          DOCKER_HOST: ${{ steps.cert.outputs.docker_host }}
-        run: |
-          docker ps -a
-          docker logs --tail 50 catshop-proxy || true
-          docker logs --tail 20 catshop-web-0 || true

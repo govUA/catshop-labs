@@ -1,0 +1,24 @@
+resolver 127.0.0.11 valid=5s ipv6=off;
+
+server {
+    listen 80;
+
+    location = /health {
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    location /integration/ {
+        set $integration_upstream http://catshop-integration-proxy:80;
+        rewrite ^/integration/(.*)$ /$1 break;
+        proxy_pass $integration_upstream;
+        proxy_connect_timeout 2s;
+    }
+
+    location /prod/ {
+        set $prod_upstream http://catshop-prod-proxy:80;
+        rewrite ^/prod/(.*)$ /$1 break;
+        proxy_pass $prod_upstream;
+        proxy_connect_timeout 2s;
+    }
+}

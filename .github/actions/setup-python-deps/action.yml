@@ -1,0 +1,24 @@
+name: Python + deps
+description: Set up Python and install app and dev requirements
+
+inputs:
+  app-dir:
+    description: App directory
+    required: true
+  python-version:
+    description: Python version
+    required: false
+    default: "3.12"
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install requirements
+      shell: bash
+      run: |
+        pip install -r "${{ inputs.app-dir }}/requirements.txt" -r "${{ inputs.app-dir }}/requirements-dev.txt"

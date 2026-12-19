@@ -74,7 +74,7 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      public_url: ${{ steps.cert.outputs.public_url }}
+      public_url: ${{ steps.url.outputs.public_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -86,6 +86,9 @@ jobs:
         uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
         with:
           signer: https://grizik.tech
+
+      - id: url
+        run: echo "public_url=${TF_VAR_public_url%/}/" >> "$GITHUB_OUTPUT"
 
       - id: state
         uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
@@ -101,9 +104,6 @@ jobs:
 
       - name: Terraform init
         working-directory: lab-05/edge
-        env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
         run: |
           terraform init -no-color -reconfigure \
             -backend-config="address=${{ steps.state.outputs.address }}" \
@@ -113,17 +113,11 @@ jobs:
       - name: Terraform plan
         if: github.event_name == 'pull_request'
         working-directory: lab-05/edge
-        env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
         run: terraform plan -no-color
 
       - name: Terraform apply
         if: github.event_name != 'pull_request'
         working-directory: lab-05/edge
-        env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
         run: terraform apply -auto-approve -no-color
 
   integration:
@@ -147,6 +141,9 @@ jobs:
         with:
           signer: https://grizik.tech
 
+      - id: url
+        run: echo "public_url=${TF_VAR_public_url%/}/" >> "$GITHUB_OUTPUT"
+
       - id: state
         uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
         with:
@@ -155,9 +152,6 @@ jobs:
 
       - name: Terraform init
         working-directory: lab-05/envs/integration
-        env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
         run: |
           terraform init -no-color -reconfigure \
             -backend-config="address=${{ steps.state.outputs.address }}" \
@@ -168,8 +162,6 @@ jobs:
         if: github.event_name == 'pull_request'
         working-directory: lab-05/envs/integration
         env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
           TF_VAR_image_digest: ${{ needs.resolve.outputs.image_digest }}
           TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
           TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
@@ -180,8 +172,6 @@ jobs:
         if: github.event_name != 'pull_request'
         working-directory: lab-05/envs/integration
         env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
           TF_VAR_image_digest: ${{ needs.resolve.outputs.image_digest }}
           TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
           TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
@@ -192,7 +182,7 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           for i in $(seq 1 20); do
-            if curl -fsS "${{ needs.edge.outputs.public_url }}integration/ready"; then exit 0; fi
+            if curl -fsS "${TF_VAR_public_url%/}/integration/ready"; then exit 0; fi
             sleep 3
           done
           exit 1
@@ -219,6 +209,9 @@ jobs:
         with:
           signer: https://grizik.tech
 
+      - id: url
+        run: echo "public_url=${TF_VAR_public_url%/}/" >> "$GITHUB_OUTPUT"
+
       - id: state
         uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
         with:
@@ -227,9 +220,6 @@ jobs:
 
       - name: Terraform init
         working-directory: lab-05/envs/prod
-        env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
         run: |
           terraform init -no-color -reconfigure \
             -backend-config="address=${{ steps.state.outputs.address }}" \
@@ -239,8 +229,6 @@ jobs:
       - name: Terraform apply
         working-directory: lab-05/envs/prod
         env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
           TF_VAR_image_digest: ${{ needs.resolve.outputs.image_digest }}
           TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
           TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
@@ -250,7 +238,7 @@ jobs:
       - name: Wait for prod /ready
         run: |
           for i in $(seq 1 20); do
-            if curl -fsS "${{ needs.edge.outputs.public_url }}prod/ready"; then exit 0; fi
+            if curl -fsS "${TF_VAR_public_url%/}/prod/ready"; then exit 0; fi
             sleep 3
           done
           exit 1

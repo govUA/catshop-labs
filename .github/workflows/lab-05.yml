@@ -101,9 +101,6 @@ jobs:
 
       - name: Terraform init
         working-directory: lab-05/edge
-        env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
         run: |
           terraform init -no-color -reconfigure \
             -backend-config="address=${{ steps.state.outputs.address }}" \
@@ -113,17 +110,11 @@ jobs:
       - name: Terraform plan
         if: github.event_name == 'pull_request'
         working-directory: lab-05/edge
-        env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
         run: terraform plan -no-color
 
       - name: Terraform apply
         if: github.event_name != 'pull_request'
         working-directory: lab-05/edge
-        env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
         run: terraform apply -auto-approve -no-color
 
   integration:
@@ -155,9 +146,6 @@ jobs:
 
       - name: Terraform init
         working-directory: lab-05/envs/integration
-        env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
         run: |
           terraform init -no-color -reconfigure \
             -backend-config="address=${{ steps.state.outputs.address }}" \
@@ -168,8 +156,6 @@ jobs:
         if: github.event_name == 'pull_request'
         working-directory: lab-05/envs/integration
         env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
           TF_VAR_image_digest: ${{ needs.resolve.outputs.image_digest }}
           TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
           TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
@@ -180,8 +166,6 @@ jobs:
         if: github.event_name != 'pull_request'
         working-directory: lab-05/envs/integration
         env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
           TF_VAR_image_digest: ${{ needs.resolve.outputs.image_digest }}
           TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
           TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
@@ -227,9 +211,6 @@ jobs:
 
       - name: Terraform init
         working-directory: lab-05/envs/prod
-        env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
         run: |
           terraform init -no-color -reconfigure \
             -backend-config="address=${{ steps.state.outputs.address }}" \
@@ -239,8 +220,6 @@ jobs:
       - name: Terraform apply
         working-directory: lab-05/envs/prod
         env:
-          TF_HTTP_USERNAME: ${{ steps.state.outputs.username }}
-          TF_HTTP_PASSWORD: ${{ steps.state.outputs.password }}
           TF_VAR_image_digest: ${{ needs.resolve.outputs.image_digest }}
           TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
           TF_VAR_app_secret: ${{ secrets.APP_SECRET }}

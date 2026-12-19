@@ -27,6 +27,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles(format('{0}/requirements*.txt', inputs.app-dir)) }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
       - name: Python + deps
         uses: ./.github/actions/setup-python-deps
         with:

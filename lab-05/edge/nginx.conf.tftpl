@@ -8,10 +8,34 @@ server {
         return 200 "ok\n";
     }
 
+    location /metrics {
+        return 403;
+    }
+
+    location ~ ^/integration/metrics(/|$) {
+        if ($http_x_forwarded_for != "") {
+            return 403;
+        }
+        set $integration_upstream http://catshop-integration-proxy:80;
+        rewrite ^/integration/(.*)$ /$1 break;
+        proxy_pass $integration_upstream;
+        proxy_connect_timeout 2s;
+    }
+
     location /integration/ {
         set $integration_upstream http://catshop-integration-proxy:80;
         rewrite ^/integration/(.*)$ /$1 break;
         proxy_pass $integration_upstream;
+        proxy_connect_timeout 2s;
+    }
+
+    location ~ ^/prod/metrics(/|$) {
+        if ($http_x_forwarded_for != "") {
+            return 403;
+        }
+        set $prod_upstream http://catshop-prod-proxy:80;
+        rewrite ^/prod/(.*)$ /$1 break;
+        proxy_pass $prod_upstream;
         proxy_connect_timeout 2s;
     }
 

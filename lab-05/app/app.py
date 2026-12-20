@@ -3,6 +3,7 @@ Marsik's spaceship shop — instrumented with Prometheus metrics and JSON logs.
 """
 import hashlib
 import json
+import logging
 import os
 import socket
 import sys
@@ -10,13 +11,36 @@ import time
 import uuid
 from pathlib import Path
 
+import flask.cli
 from flask import Flask, Response, g, jsonify, request
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from werkzeug.exceptions import HTTPException
 
+flask.cli.show_server_banner = lambda *args, **kwargs: None
+
 app = Flask(__name__)
 
 APP_ENV = os.environ.get("APP_ENV", "local")
+
+
+class _JsonFormatter(logging.Formatter):
+    def format(self, record):
+        payload = {
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(record.created)),
+            "level": record.levelname.lower(),
+            "message": record.getMessage(),
+            "logger": record.name,
+            "env": APP_ENV,
+        }
+        if record.exc_info:
+            payload["exc"] = self.formatException(record.exc_info)
+        return json.dumps(payload)
+
+
+_log_handler = logging.StreamHandler(sys.stdout)
+_log_handler.setFormatter(_JsonFormatter())
+logging.basicConfig(level=logging.INFO, handlers=[_log_handler], force=True)
+logging.getLogger("werkzeug").setLevel(logging.ERROR)
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "info")
 CAT_GREETING = os.environ.get("CAT_GREETING", "meow")
 CATS_PER_PAGE = int(os.environ.get("CATS_PER_PAGE", "3"))
